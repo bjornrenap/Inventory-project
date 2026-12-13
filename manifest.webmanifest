@@ -1,0 +1,9 @@
+{
+  "name": "Inventaris",
+  "short_name": "Inventaris",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f6fb",
+  "theme_color": "#3b5bdb",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
