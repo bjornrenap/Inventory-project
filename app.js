@@ -867,6 +867,36 @@ function renderLogin(msg = "") {
   };
 }
 
+// ---------------------------------------------------------------- lokale gegevens veiligstellen
+// Zijn er nog gegevens die enkel op dit toestel staan (gemaakt vóór het inloggen)?
+// Dan bieden we aan om ze naar de gedeelde database te verplaatsen.
+function offerLocalMigration() {
+  let local;
+  try { local = JSON.parse(localStorage.getItem("inv_data")); } catch { return; }
+  if (!local || (!local.collections?.length && !local.items?.length)) return;
+  const known = new Set([...state.collections.map((c) => c.id), ...state.items.map((i) => i.id)]);
+  const cols = local.collections.filter((c) => !known.has(c.id));
+  const its = local.items.filter((i) => !known.has(i.id));
+  if (!cols.length && !its.length) { localStorage.removeItem("inv_data"); return; }
+  const m = openModal(`
+    <h2>Gegevens van dit toestel gevonden</h2>
+    <p>Er staan nog <b>${cols.length} collectie(s)</b> en <b>${its.length} item(s)</b> alleen op dit toestel. Als je je browsergegevens wist, zijn ze weg.</p>
+    <p>Wil je ze nu overzetten naar de gedeelde database? Dan staan ze veilig en zien jullie allebei ze.</p>
+    <div class="actions">
+      <button class="btn" id="mLater">Later</button>
+      <button class="btn primary" id="mMove">Overzetten</button>
+    </div>`);
+  $("#mLater", m).onclick = closeModal;
+  $("#mMove", m).onclick = () => run(async () => {
+    $("#mMove").disabled = true;
+    await state.store.bulkImport({ collections: cols, items: its });
+    localStorage.setItem("inv_data_backup", localStorage.getItem("inv_data"));
+    localStorage.removeItem("inv_data");
+    await closeModal(); await refresh();
+    toast(`${cols.length} collecties en ${its.length} items overgezet`);
+  });
+}
+
 // ---------------------------------------------------------------- boot
 async function boot() {
   consumeSetupHash();
@@ -892,7 +922,7 @@ async function boot() {
     started = true;
     state.store = new SupaStore(state.client);
     state.store.subscribe(refreshSoon);
-    refresh();
+    refresh().then(offerLocalMigration);
   };
   state.client.auth.onAuthStateChange((_ev, session) => setTimeout(() => start(session), 0));
   const { data } = await state.client.auth.getSession();
