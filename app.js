@@ -212,7 +212,7 @@ function renderHome() {
         return `<button class="coll" data-id="${esc(c.id)}">
           <span class="emoji">${typeOf(c).emoji}</span>
           <span class="name">${esc(c.name)}</span>
-          <span class="meta">${its.length} items · ${qty} stuks</span>
+          <span class="meta">${typeOf(c).label} · ${its.length} items · ${qty} stuks</span>
         </button>`;
       }).join("")}
       <button class="coll add" id="addColl">+ Nieuwe collectie</button>
@@ -223,28 +223,31 @@ function renderHome() {
 
 function editCollection(col) {
   const isNew = !col;
-  col = col || { id: uid(), name: "", type: "bordspel", created_at: nowIso() };
+  col = col || { id: uid(), name: "", type: null, created_at: nowIso() };
   let type = col.type;
   const m = openModal(`
     <h2>${isNew ? "Nieuwe collectie" : "Collectie bewerken"}</h2>
     <label>Naam</label>
-    <input id="cName" value="${esc(col.name)}" placeholder="bv. Onze bordspellen">
-    <label>Soort</label>
+    <input id="cName" value="${esc(col.name)}" placeholder="bv. Voorraadkast, Gellak van mama...">
+    <label>Soort artikelen <b style="color:var(--danger)">*</b></label>
+    ${isNew ? `<p class="muted" style="margin:0 0 6px">Kies wat voor artikelen in deze lijst komen. Zo zoekt de app bij het scannen in de juiste databank en krijg je de juiste velden.</p>` : ""}
     <div class="seg" id="cType">
       ${Object.entries(TYPES).map(([k, t]) => `<button type="button" data-t="${k}" class="${k === type ? "on" : ""}">${t.emoji} ${t.label}</button>`).join("")}
     </div>
     <div class="actions">
       ${isNew ? "" : `<button class="btn danger" id="cDel">Verwijderen</button><span class="spacer"></span>`}
       <button class="btn" id="cCancel">Annuleren</button>
-      <button class="btn primary" id="cSave">Opslaan</button>
+      <button class="btn primary" id="cSave" ${type ? "" : "disabled"}>Opslaan</button>
     </div>`);
   $$("#cType button", m).forEach((b) => (b.onclick = () => {
     type = b.dataset.t;
     $$("#cType button", m).forEach((x) => x.classList.toggle("on", x === b));
+    $("#cSave").disabled = false;
     if (!$("#cName").value.trim() && isNew) $("#cName").placeholder = "bv. " + TYPES[type].label;
   }));
   $("#cCancel").onclick = closeModal;
   $("#cSave").onclick = () => run(async () => {
+    if (!TYPES[type]) return toast("Kies eerst de soort artikelen.");
     const name = $("#cName").value.trim() || TYPES[type].label;
     const c = { ...col, name, type };
     await state.store.upsertCollection(c);
