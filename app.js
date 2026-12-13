@@ -47,11 +47,16 @@ const TYPES = {
 const typeOf = (c) => TYPES[c?.type] || TYPES.anders;
 
 // ---------------------------------------------------------------- config
+// Houd enkel https://xxxx.supabase.co over (zonder /rest/v1/ of andere paden).
+function cleanUrl(u) {
+  u = (u || "").trim();
+  try { return new URL(u).origin; } catch { return u.replace(/\/+$/, ""); }
+}
 function getConfig() {
   const file = window.INVENTARIS_CONFIG || {};
   let local = {};
   try { local = JSON.parse(localStorage.getItem("inv_config") || "{}"); } catch {}
-  const url = (local.supabaseUrl || file.supabaseUrl || "").trim();
+  const url = cleanUrl(local.supabaseUrl || file.supabaseUrl);
   const key = (local.supabaseAnonKey || file.supabaseAnonKey || "").trim();
   return { supabaseUrl: url, supabaseAnonKey: key, fromFile: !!(file.supabaseUrl && !local.supabaseUrl) };
 }
@@ -802,7 +807,7 @@ function openSettings() {
     </div>`);
   $("#sClose", m).onclick = closeModal;
   $("#sSave", m).onclick = () => {
-    const u = $("#sUrl").value.trim(), k = $("#sKey").value.trim();
+    const u = cleanUrl($("#sUrl").value), k = $("#sKey").value.trim();
     if ((u && !k) || (!u && k)) return toast("Vul zowel URL als key in.");
     if (u && !/^https:\/\/.+/.test(u)) return toast("De URL moet met https:// beginnen.");
     localStorage.setItem("inv_config", JSON.stringify({ supabaseUrl: u, supabaseAnonKey: k }));
