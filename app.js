@@ -497,7 +497,8 @@ function openItemForm(col, it, prefill = {}) {
     lookupBarcode(it.barcode, col.type).then((p) => {
       if ($("#fBarcode")?.value !== it.barcode || !$("#lookupMsg")) return;
       if (!p) {
-        $("#lookupMsg").innerHTML = "Product niet gevonden – vul zelf de gegevens in." +
+        brandByPrefix(it.barcode).then((b) => { if (b && $("#fBrand") && !$("#fBrand").value) $("#fBrand").value = b; });
+        $("#lookupMsg").innerHTML = "Product niet gevonden – vul zelf de gegevens in. De app onthoudt het voor een volgende scan." +
           (lookupBarcode.lastError ? `<br><small>Google-opzoeking: ${esc(lookupBarcode.lastError)}</small>` : "") +
           `<br><a href="https://www.google.com/search?q=${encodeURIComponent(it.barcode)}" target="_blank" rel="noopener">Zoek op Google ↗</a> · <a href="https://www.bol.com/nl/nl/s/?searchtext=${encodeURIComponent(it.barcode)}" target="_blank" rel="noopener">Zoek op bol.com ↗</a>`;
         lookupBarcode.lastError = null;
@@ -569,6 +570,20 @@ function loadCatalogs() {
     .then((list) => list.filter(Boolean));
   return catalogPromise;
 }
+// Merk herkennen aan het bedrijfsdeel van de barcode (eerste 7 cijfers), ook voor
+// oude producten die niet meer in de webshop staan.
+async function brandByPrefix(code) {
+  for (const cat of await loadCatalogs()) {
+    cat._prefixes ||= (() => {
+      const n = {};
+      for (const k of Object.keys(cat.items || {})) n[k.slice(0, 7)] = (n[k.slice(0, 7)] || 0) + 1;
+      return new Set(Object.keys(n).filter((k) => n[k] >= 20));
+    })();
+    if (cat._prefixes.has(code.slice(0, 7))) return cat.brand;
+  }
+  return "";
+}
+
 async function catalogLookup(code) {
   const variants = [code, code.replace(/^0+/, ""), code.length === 12 ? "0" + code : null].filter(Boolean);
   for (const cat of await loadCatalogs()) {
