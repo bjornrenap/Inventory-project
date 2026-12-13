@@ -507,10 +507,17 @@ function openItemForm(col, it, prefill = {}) {
       if (!$("#fName").value) $("#fName").value = p.name || "";
       if (!$("#fBrand").value) $("#fBrand").value = p.brand || "";
       if (p.image && !image) setImage(p.image);
-      if (p.inhoud && $("#x_inhoud") && !$("#x_inhoud").value) $("#x_inhoud").value = p.inhoud;
+      const ex = { ...(p.inhoud ? { inhoud: p.inhoud } : {}), ...(p.extra || {}) };
+      for (const [k, v] of Object.entries(ex)) { const el = $("#x_" + k); if (el && !el.value) el.value = v; }
       showAlternatives(p.alternatives);
     });
   } else if (isNew) setTimeout(() => $("#fName")?.focus(), 50);
+}
+
+// Alleen extra velden bewaren die bij de soort van de collectie horen.
+function pickExtra(col, ex) {
+  const keys = typeOf(col).fields.map((f) => f.k);
+  return Object.fromEntries(Object.entries(ex || {}).filter(([k, v]) => keys.includes(k) && v));
 }
 
 function showAlternatives(alts) {
@@ -554,7 +561,32 @@ async function lookupSource(src, code) {
   }
   return null;
 }
+// Merkcatalogi die bij de app horen (catalog/*.json).
+const CATALOGS = ["catalog/pinkgellac.json"];
+let catalogPromise = null;
+function loadCatalogs() {
+  catalogPromise ||= Promise.all(CATALOGS.map((u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null)))
+    .then((list) => list.filter(Boolean));
+  return catalogPromise;
+}
+async function catalogLookup(code) {
+  const variants = [code, code.replace(/^0+/, ""), code.length === 12 ? "0" + code : null].filter(Boolean);
+  for (const cat of await loadCatalogs()) {
+    for (const c of variants) {
+      const x = cat.items?.[c];
+      if (x) return {
+        source: `${cat.brand}-catalogus`, name: x.n, brand: cat.brand, image: x.i || "",
+        extra: { ...(x.k ? { kleur: x.k } : {}), ...(x.kn ? { kleurnummer: x.kn } : {}), ...(x.a ? { afwerking: x.a } : {}) },
+      };
+    }
+  }
+  return null;
+}
+
 async function lookupBarcode(code, type) {
+  // 1. Eigen merkcatalogi: snel, gratis en exact.
+  const fromCatalog = await catalogLookup(code);
+  if (fromCatalog) return fromCatalog;
   const order = (TYPES[type] || TYPES.anders).lookup;
   // Ask all sources at once, take the first useful one in priority order.
   const results = await Promise.all(order.map((s) => lookupSource(s, code).catch(() => null)));
@@ -653,11 +685,11 @@ async function handleCode(col, code, manual) {
     if (msg) msg.innerHTML = `🔎 ${esc(code)} opzoeken...`;
     try {
       const other = state.items.find((i) => i.barcode === code);
-      const p = other ? { name: other.name, brand: other.brand, image: other.image_url } : await lookupBarcode(code, col.type);
+      const p = other ? { name: other.name, brand: other.brand, image: other.image_url, extra: other.extra } : await lookupBarcode(code, col.type);
       if (p?.name && scanner) {
         const item = {
           id: uid(), collection_id: col.id, barcode: code, name: p.name, brand: p.brand || "", image_url: p.image || "",
-          quantity: 1, notes: "", extra: p.inhoud && col.type === "voeding" ? { inhoud: p.inhoud } : {}, created_at: nowIso(),
+          quantity: 1, notes: "", extra: pickExtra(col, { ...(p.inhoud ? { inhoud: p.inhoud } : {}), ...(p.extra || {}) }), created_at: nowIso(),
         };
         await run(() => saveItem(item));
         const m2 = $("#scanMsg");

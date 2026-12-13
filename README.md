@@ -48,6 +48,17 @@ koppel de repository, laat *build command* leeg en zet *publish directory* op `/
 5. Optioneel: onder **Authentication → Sign In / Providers → Email** kun je *Confirm email* uitzetten,
    dan hoef je je e-mailadres niet te bevestigen.
 
+### Pink Gellac-catalogus (ingebouwd)
+
+De app bevat de volledige productcatalogus van [Pink Gellac](https://pinkgellac.com) (±750 barcodes: kleuren,
+base/top coats, stickers, lampen...). Een gescande Pink Gellac-barcode wordt meteen herkend, met naam,
+kleurnummer en foto, zonder account of zoekdienst. Nieuwe producten toevoegen aan de catalogus:
+
+```bash
+node scripts/update-pinkgellac.mjs   # haalt enkel nieuwe producten op
+git add catalog && git commit -m "Pink Gellac-catalogus bijwerken" && git push
+```
+
 ### 2b. Automatisch opzoeken via Google (aangeraden voor gellak en bordspellen)
 
 De gratis open databanken kennen weinig gellak en bordspellen. Daarom kan de app een barcode ook
