@@ -128,6 +128,7 @@ const state = {
   sort: "naam",
 };
 let scanner = null;
+const pendingCodes = new Set();
 
 function setSync(s) {
   const b = $("#syncBadge");
@@ -429,6 +430,7 @@ function openItemForm(col, it, prefill = {}) {
   const m = openModal(`
     <h2>${isNew ? "Toevoegen" : "Bewerken"}</h2>
     <div id="lookupMsg" class="muted"></div>
+    <div id="alts" class="alts" hidden></div>
     <img id="fImgPrev" class="preview-img" ${image ? `src="${esc(image)}"` : "hidden"} referrerpolicy="no-referrer" alt="">
     <label for="fName">Naam</label>
     <input id="fName" value="${esc(it.name)}" placeholder="Naam">
@@ -494,14 +496,30 @@ function openItemForm(col, it, prefill = {}) {
     $("#lookupMsg").textContent = "🔎 Product opzoeken...";
     lookupBarcode(it.barcode, col.type).then((p) => {
       if ($("#fBarcode")?.value !== it.barcode || !$("#lookupMsg")) return;
-      if (!p) { $("#lookupMsg").textContent = "Product niet gevonden in de online databanken – vul zelf de gegevens in."; $("#fName").focus(); return; }
+      if (!p) {
+        $("#lookupMsg").innerHTML = "Product niet gevonden – vul zelf de gegevens in." +
+          (lookupBarcode.lastError ? `<br><small>Google-opzoeking: ${esc(lookupBarcode.lastError)}</small>` : "") +
+          `<br><a href="https://www.google.com/search?q=${encodeURIComponent(it.barcode)}" target="_blank" rel="noopener">Zoek op Google ↗</a> · <a href="https://www.bol.com/nl/nl/s/?searchtext=${encodeURIComponent(it.barcode)}" target="_blank" rel="noopener">Zoek op bol.com ↗</a>`;
+        lookupBarcode.lastError = null;
+        $("#fName").focus(); return;
+      }
       $("#lookupMsg").textContent = `✓ Gevonden via ${p.source}. Controleer en sla op.`;
       if (!$("#fName").value) $("#fName").value = p.name || "";
       if (!$("#fBrand").value) $("#fBrand").value = p.brand || "";
       if (p.image && !image) setImage(p.image);
       if (p.inhoud && $("#x_inhoud") && !$("#x_inhoud").value) $("#x_inhoud").value = p.inhoud;
+      showAlternatives(p.alternatives);
     });
   } else if (isNew) setTimeout(() => $("#fName")?.focus(), 50);
+}
+
+function showAlternatives(alts) {
+  const box = $("#alts");
+  if (!box || !alts || alts.length < 2) return;
+  box.innerHTML = `<span class="muted">Andere namen gevonden – tik om te kiezen:</span>` +
+    alts.slice(0, 6).map((a) => `<button type="button" class="chip">${esc(a)}</button>`).join("");
+  box.hidden = false;
+  $$(".chip", box).forEach((b) => (b.onclick = () => { $("#fName").value = b.textContent; $$(".chip", box).forEach((x) => x.classList.toggle("on", x === b)); }));
 }
 
 // ---------------------------------------------------------------- barcode lookup
@@ -540,7 +558,21 @@ async function lookupBarcode(code, type) {
   const order = (TYPES[type] || TYPES.anders).lookup;
   // Ask all sources at once, take the first useful one in priority order.
   const results = await Promise.all(order.map((s) => lookupSource(s, code).catch(() => null)));
-  return results.find(Boolean) || null;
+  const free = results.find(Boolean);
+  if (free) return free;
+  // Niet gevonden in de gratis databanken: zoek via Google (Supabase Edge Function "lookup").
+  if (state.client) {
+    try {
+      const { data, error } = await state.client.functions.invoke("lookup", { body: { barcode: code } });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      if (data?.name) return data;
+    } catch (e) {
+      console.warn("Google-opzoeking mislukt", e);
+      lookupBarcode.lastError = e?.message || String(e);
+    }
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- scanner
@@ -563,7 +595,7 @@ async function openScanner(col) {
     <h2>Barcode scannen</h2>
     <div id="reader"></div>
     <p id="scanMsg" class="muted">Richt de camera op de barcode.</p>
-    <label class="switch"><input type="checkbox" id="cont" ${continuous ? "checked" : ""}> Doorlopend scannen (bekende items krijgen automatisch +1)</label>
+    <label class="switch"><input type="checkbox" id="cont" ${continuous ? "checked" : ""}> Snel scannen: bekende items krijgen +1, nieuwe items die online gevonden worden, worden meteen toegevoegd</label>
     <label for="manualCode">Of typ de barcode</label>
     <div class="row"><input id="manualCode" inputmode="numeric" placeholder="bv. 5410000000000"><button class="btn" id="manualGo" style="flex:0">OK</button></div>
     <div class="actions"><button class="btn" id="scanClose">Sluiten</button></div>`);
@@ -585,9 +617,12 @@ async function openScanner(col) {
       { facingMode: "environment" },
       { fps: 12, qrbox: (w, h) => ({ width: Math.min(w * 0.85, 360), height: Math.min(h * 0.5, 160) }), aspectRatio: 1.333 },
       (code) => {
+        // Dezelfde code pas opnieuw tellen als die minstens 1,5 s uit beeld is geweest.
         const t = Date.now();
-        if (code === last && t - lastAt < 2500) return;
-        last = code; lastAt = t;
+        const same = code === last && t - lastAt < 1500;
+        lastAt = t;
+        if (same) return;
+        last = code;
         navigator.vibrate?.(60);
         handleCode(col, code, false);
       },
@@ -610,6 +645,32 @@ async function handleCode(col, code, manual) {
     if (msg) msg.innerHTML = `✓ <b>${esc(existing.name)}</b> → ${existing.quantity + 1} stuks. Scan het volgende item.`;
     toast(`+1 ${existing.name}`);
     return;
+  }
+  if (!existing && continuous && !manual) {
+    if (pendingCodes.has(code)) return;
+    pendingCodes.add(code);
+    const msg = $("#scanMsg");
+    if (msg) msg.innerHTML = `🔎 ${esc(code)} opzoeken...`;
+    try {
+      const other = state.items.find((i) => i.barcode === code);
+      const p = other ? { name: other.name, brand: other.brand, image: other.image_url } : await lookupBarcode(code, col.type);
+      if (p?.name && scanner) {
+        const item = {
+          id: uid(), collection_id: col.id, barcode: code, name: p.name, brand: p.brand || "", image_url: p.image || "",
+          quantity: 1, notes: "", extra: p.inhoud && col.type === "voeding" ? { inhoud: p.inhoud } : {}, created_at: nowIso(),
+        };
+        await run(() => saveItem(item));
+        const m2 = $("#scanMsg");
+        if (m2) m2.innerHTML = `✓ Toegevoegd: <b>${esc(item.name)}</b>. Scan het volgende item. <a href="#" id="undoLast">Aanpassen</a>`;
+        const u = $("#undoLast");
+        if (u) u.onclick = (e) => { e.preventDefault(); stopScanner().then(() => openItemForm(col, state.items.find((i) => i.id === item.id))); };
+        toast(`+ ${item.name}`);
+        return;
+      }
+      if (!scanner) return;
+    } finally {
+      pendingCodes.delete(code);
+    }
   }
   await stopScanner();
   if (existing) {

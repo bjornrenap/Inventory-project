@@ -9,7 +9,8 @@ bordspellen 🎲, voeding 🥫, gellak 💅 of iets anders 📦. Deelbaar met je
 - **Scannen met de camera** van je gsm (EAN/UPC/QR). Of de barcode intypen.
 - **Automatisch opzoeken** van productnaam, merk en foto via Open Food Facts, Open Beauty Facts,
   Open Products Facts en UPCitemdb.
-- Al in je collectie? → **+1** met één tik. Met *doorlopend scannen* scan je een hele kast vlot na elkaar.
+- Niet in de open databanken? Dan zoekt de app de barcode **automatisch op Google** (zie stap 2b).
+- Al in je collectie? → **+1** met één tik. Met *snel scannen* scan je een hele kast vlot na elkaar: nieuwe producten worden meteen toegevoegd.
 - Extra velden per soort:
   - Voeding: houdbaarheidsdatum (met waarschuwing als iets bijna/al vervallen is), locatie, inhoud
   - Gellak: kleurnaam, kleur (staaltje), kleurnummer, afwerking
@@ -46,6 +47,32 @@ koppel de repository, laat *build command* leeg en zet *publish directory* op `/
    hoeft niemand iets in te vullen).
 5. Optioneel: onder **Authentication → Sign In / Providers → Email** kun je *Confirm email* uitzetten,
    dan hoef je je e-mailadres niet te bevestigen.
+
+### 2b. Automatisch opzoeken via Google (aangeraden voor gellak en bordspellen)
+
+De gratis open databanken kennen weinig gellak en bordspellen. Daarom kan de app een barcode ook
+op **Google** opzoeken, via de officiële zoekdienst [SerpApi](https://serpapi.com).
+Elke barcode wordt maar **één keer** opgezocht; daarna onthoudt de database het antwoord.
+
+1. Maak een gratis account op [serpapi.com](https://serpapi.com) en kopieer je **API key**
+   (gratis: 250 zoekopdrachten per maand, max. 50 per uur).
+2. Voer in Supabase opnieuw [`supabase/schema.sql`](supabase/schema.sql) uit (SQL Editor → Run).
+   Dat maakt de tabel `barcode_cache` aan. Opnieuw uitvoeren is veilig.
+3. Supabase → **Edge Functions** → **Secrets** → *Add new secret*:
+   naam `SERPAPI_KEY`, waarde = je SerpApi-key.
+4. Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor**.
+   Noem de functie precies **`lookup`**, vervang de voorbeeldcode door de inhoud van
+   [`supabase/functions/lookup/index.ts`](supabase/functions/lookup/index.ts) en klik **Deploy**.
+   Laat *Verify JWT* aan staan: zo kunnen alleen jullie (ingelogd) zoekopdrachten verbruiken.
+
+Volgorde bij een scan: eerst de gratis databanken, pas als die niets vinden Google.
+De gevonden naam is een voorstel; in het formulier kun je met één tik een van de andere gevonden namen kiezen.
+
+**Snel scannen** (vinkje in het scanvenster): nieuwe producten die gevonden worden, komen meteen in de lijst
+zonder formulier; bekende producten krijgen +1. Ideaal om een hele kast in één keer in te scannen.
+
+> Grote inventaris (100+ nieuwe producten)? Het gratis plan laat 50 zoekopdrachten per uur toe.
+> Scan in een paar sessies, of neem één maand het Starter-plan (1.000 zoekopdrachten, 200 per uur).
 
 ### 3. Delen met je partner
 

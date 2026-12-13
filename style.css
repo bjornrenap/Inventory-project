@@ -119,3 +119,7 @@ label { display: block; font-size: .85rem; color: var(--muted); margin: 10px 0 4
 .switch { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: .9rem; }
 .switch input { width: auto; }
 code { background: var(--primary-soft); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
+.alts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.alts .muted { width: 100%; }
+.chip { border: 1px solid var(--border); background: var(--card); border-radius: 99px; padding: 6px 10px; font-size: .85rem; cursor: pointer; text-align: left; }
+.chip.on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }

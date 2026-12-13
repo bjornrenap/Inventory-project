@@ -52,3 +52,13 @@ begin
   exception when duplicate_object then null;
   end;
 end $$;
+
+-- Geheugen voor online opzoekingen (gebruikt door de Edge Function "lookup").
+-- Elke barcode wordt maar één keer opgezocht; daarna komt het antwoord uit deze tabel.
+-- Geen policies: alleen de Edge Function (service role) kan hierin lezen/schrijven.
+create table if not exists public.barcode_cache (
+  barcode     text primary key,
+  data        jsonb not null,
+  created_at  timestamptz not null default now()
+);
+alter table public.barcode_cache enable row level security;
